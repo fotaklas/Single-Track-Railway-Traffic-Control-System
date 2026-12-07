@@ -26,6 +26,8 @@ const int DESC_RED_LED = A1;
 // Constants
 const int DETECTION_DISTANCE_CM = 300; // Maximum distance to detect an object (in cm)
 const unsigned long DEBOUNCE_DELAY = 500; // Debounce delay in milliseconds
+const unsigned long ECHO_TIMEOUT_US = 25000; // Stop waiting for an echo after about 4 m (in microseconds)
+const int NO_ECHO = -1; // Returned by getDistance() when no echo comes back
 const unsigned long BLINK_INTERVAL = 500; // Blinking interval for green light in milliseconds
 
 // Variables for train detection
@@ -90,12 +92,12 @@ void loop() {
   Serial.println(distDesc2);
   
   // Check for train in ascent direction
-  bool asc1Active = (distAsc1 < DETECTION_DISTANCE_CM);
-  bool asc2Active = (distAsc2 < DETECTION_DISTANCE_CM);
+  bool asc1Active = isObjectDetected(distAsc1);
+  bool asc2Active = isObjectDetected(distAsc2);
   
   // Check for train in descent direction
-  bool desc1Active = (distDesc1 < DETECTION_DISTANCE_CM);
-  bool desc2Active = (distDesc2 < DETECTION_DISTANCE_CM);
+  bool desc1Active = isObjectDetected(distDesc1);
+  bool desc2Active = isObjectDetected(distDesc2);
   
   // Handle train detection in ascent direction
   handleTrainDetection(asc1Active, asc2Active, lastAsc1Time, lastAsc2Time, trainMovingUp);
@@ -134,10 +136,21 @@ int getDistance(int trigPin, int echoPin) {
   digitalWrite(trigPin, LOW);
   
   // Read the echo pin, convert the time to distance in cm
-  long duration = pulseIn(echoPin, HIGH);
+  long duration = pulseIn(echoPin, HIGH, ECHO_TIMEOUT_US);
+
+  // pulseIn returns 0 when no echo arrives: nothing is in range
+  if (duration == 0) {
+    return NO_ECHO;
+  }
+
   int distance = duration * 0.034 / 2;
   
   return distance;
+}
+
+// An object counts as detected only if an echo came back from within range
+bool isObjectDetected(int distance) {
+  return distance != NO_ECHO && distance < DETECTION_DISTANCE_CM;
 }
 
 // Function to handle train detection and direction
@@ -187,9 +200,10 @@ void updateTrafficLights() {
     if (currentMillis - previousMillis >= BLINK_INTERVAL) {
       previousMillis = currentMillis;
       greenLedState = !greenLedState;
-      digitalWrite(ASC_GREEN_LED, greenLedState);
-      digitalWrite(DESC_GREEN_LED, greenLedState);
     }
+    // Write the state on every pass, because all LEDs were just turned off
+    digitalWrite(ASC_GREEN_LED, greenLedState);
+    digitalWrite(DESC_GREEN_LED, greenLedState);
     return;
   }
   
